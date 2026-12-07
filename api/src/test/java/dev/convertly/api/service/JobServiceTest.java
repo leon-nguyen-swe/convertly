@@ -3,8 +3,11 @@ package dev.convertly.api.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +29,7 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -74,16 +78,13 @@ class JobServiceTest {
     InOrder inOrder = inOrder(repository, rabbitTemplate);
 
     inOrder.verify(repository).save(job);
-    inOrder
-        .verify(rabbitTemplate)
-        .convertAndSend(org.mockito.ArgumentMatchers.eq(Queues.JOBS), any(ConversionMessage.class));
+    inOrder.verify(rabbitTemplate).convertAndSend(eq(Queues.JOBS), any(ConversionMessage.class));
 
     // Assert: message content
     ArgumentCaptor<ConversionMessage> messageCaptor =
         ArgumentCaptor.forClass(ConversionMessage.class);
 
-    verify(rabbitTemplate)
-        .convertAndSend(org.mockito.ArgumentMatchers.eq(Queues.JOBS), messageCaptor.capture());
+    verify(rabbitTemplate).convertAndSend(eq(Queues.JOBS), messageCaptor.capture());
 
     ConversionMessage message = messageCaptor.getValue();
 
@@ -128,5 +129,20 @@ class JobServiceTest {
 
     // Job status should remain unchanged
     assertEquals(JobStatus.PENDING, job.getJobStatus());
+  }
+
+  @Test
+  void start_shouldMarkJobFailedAndRethrow_whenSendFails() {
+    // Arrange
+    when(storageService.sizeOf(job.getInputKey())).thenReturn(Optional.of(1024L));
+    doThrow(new AmqpException("broker down"))
+        .when(rabbitTemplate)
+        .convertAndSend(eq(Queues.JOBS), any(ConversionMessage.class));
+    // Act & Assert
+    assertThrows(AmqpException.class, () -> jobService.start(jobId));
+    // Job is saved as QUEUED first, then again as FAILED
+    verify(repository, times(2)).save(job);
+    assertEquals(JobStatus.FAILED, job.getJobStatus());
+    assertEquals("Could not queue the job", job.getErrorMessage());
   }
 }
