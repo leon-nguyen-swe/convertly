@@ -68,7 +68,7 @@ public class ImageToPdfConverter implements Converter {
     try {
       image = PDImageXObject.createFromFileByContent(input.toFile(), document);
     } catch (IllegalArgumentException e) {
-      throw new IOException("Not a supported image: " + input, e);
+      throw new IOException("Not a supported image", e);
     }
 
     PDPage page = new PDPage(new PDRectangle(image.getWidth(), image.getHeight()));
