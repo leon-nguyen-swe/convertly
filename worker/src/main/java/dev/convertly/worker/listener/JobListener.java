@@ -47,8 +47,9 @@ public class JobListener {
       storage.upload(outputPath, conversionMessage.outputKey());
       sendEvent(conversionMessage, JobStatus.DONE, null);
       log.info("Completed job {}", conversionMessage.jobId());
-    } catch (Exception e) {
-      log.info("Conversion job {} failed", conversionMessage.jobId(), e);
+    } catch (Throwable e) {
+      // Errors too: an escaped OutOfMemoryError stops the worker and requeues the job
+      log.warn("Conversion job {} failed", conversionMessage.jobId(), e);
       sendEvent(conversionMessage, JobStatus.FAILED, e.getMessage());
     } finally {
       if (tmpDir != null) {

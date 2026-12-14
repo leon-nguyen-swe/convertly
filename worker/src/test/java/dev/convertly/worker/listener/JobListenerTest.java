@@ -162,6 +162,22 @@ class JobListenerTest {
         "Temporary directory should be deleted even on failure");
   }
 
+  @Test
+  void processJob_shouldSendFailed_whenConversionRunsOutOfMemory() {
+    // Arrange
+    ConversionMessage msg = createMessage();
+    when(storage.download(eq(msg.inputKey()), any(Path.class)))
+        .thenThrow(new OutOfMemoryError("Java heap space"));
+
+    // Act
+    assertDoesNotThrow(() -> listener.processJob(msg));
+
+    // Assert
+    verify(rabbitTemplate)
+        .convertAndSend(
+            Queues.EVENTS, new JobEvent(msg.jobId(), JobStatus.FAILED, "Java heap space"));
+  }
+
   private ConversionMessage createMessage() {
 
     UUID jobId = UUID.randomUUID();
