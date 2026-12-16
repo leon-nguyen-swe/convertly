@@ -9,10 +9,13 @@ import dev.convertly.api.exception.FileTooLargeException;
 import dev.convertly.api.exception.JobNotFoundException;
 import dev.convertly.api.repository.ConversionJobRepository;
 import dev.convertly.common.ConversionMessage;
+import dev.convertly.common.JobEvent;
 import dev.convertly.common.Queues;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
@@ -21,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class JobService {
 
+  private static final Logger log = LoggerFactory.getLogger(JobService.class);
   private final ConversionJobRepository repository;
   private final StorageService storageService;
   private final RabbitTemplate rabbitTemplate;
@@ -74,13 +78,11 @@ public class JobService {
     job.markQueued();
     repository.save(job);
 
-    String outputKey =
-        "jobs/" + job.getId() + "/output." + job.getTargetFormat().name().toLowerCase(Locale.ROOT);
     ConversionMessage message =
         new ConversionMessage(
             job.getId(),
             job.getInputKey(),
-            outputKey,
+            outputKey(job),
             job.getSourceFormat(),
             job.getTargetFormat());
 
@@ -91,5 +93,41 @@ public class JobService {
       repository.save(job);
       throw e;
     }
+  }
+
+  @Transactional
+  public void applyEvent(JobEvent jobEvent) {
+    Optional<ConversionJob> optionalJob = repository.findById(jobEvent.jobId());
+
+    if (optionalJob.isEmpty()) {
+      log.warn("Job not found for event: {}", jobEvent.jobId());
+      return;
+    }
+
+    ConversionJob job = optionalJob.get();
+
+    try {
+      switch (jobEvent.status()) {
+        case RUNNING -> job.markRunning();
+        case DONE -> job.markDone(outputKey(job));
+        case FAILED -> job.markFailed(jobEvent.errorMessage());
+        default ->
+            log.warn("Unexpected event status {} for job {}", jobEvent.status(), jobEvent.jobId());
+      }
+    } catch (IllegalStateException e) {
+      log.warn(
+          "Ignoring invalid transition for job {} from {} to {}: {}",
+          job.getId(),
+          job.getJobStatus(),
+          jobEvent.status(),
+          e.getMessage());
+    }
+  }
+
+  private String outputKey(ConversionJob job) {
+    return "jobs/"
+        + job.getId()
+        + "/output."
+        + job.getTargetFormat().name().toLowerCase(Locale.ROOT);
   }
 }
