@@ -1,6 +1,9 @@
 package dev.convertly.api.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -15,10 +18,7 @@ import dev.convertly.api.entity.ConversionJob;
 import dev.convertly.api.exception.FileNotUploadedException;
 import dev.convertly.api.exception.FileTooLargeException;
 import dev.convertly.api.repository.ConversionJobRepository;
-import dev.convertly.common.ConversionMessage;
-import dev.convertly.common.Format;
-import dev.convertly.common.JobStatus;
-import dev.convertly.common.Queues;
+import dev.convertly.common.*;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -144,5 +144,128 @@ class JobServiceTest {
     verify(repository, times(2)).save(job);
     assertEquals(JobStatus.FAILED, job.getJobStatus());
     assertEquals("Could not queue the job", job.getErrorMessage());
+  }
+
+  @Test
+  void applyEvent_shouldMarkRunning_whenRunningEventReceived() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+
+    JobEvent jobEvent = new JobEvent(jobId, JobStatus.RUNNING, null);
+
+    // Act
+    jobService.applyEvent(jobEvent);
+
+    // Assert
+    assertEquals(JobStatus.RUNNING, job.getJobStatus());
+    assertNotNull(job.getStartedAt());
+    assertNull(job.getFinishedAt());
+
+    verify(repository).findById(jobId);
+  }
+
+  @Test
+  void applyEvent_shouldMarkDone_whenDoneEventReceived() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+    job.markRunning();
+
+    JobEvent jobEvent = new JobEvent(jobId, JobStatus.DONE, null);
+
+    // Act
+    jobService.applyEvent(jobEvent);
+
+    // Assert
+    assertEquals(JobStatus.DONE, job.getJobStatus());
+    assertEquals("jobs/" + jobId + "/output.pdf", job.getOutputKey());
+    assertNotNull(job.getFinishedAt());
+    assertNull(job.getErrorMessage());
+
+    verify(repository).findById(jobId);
+  }
+
+  @Test
+  void applyEvent_shouldMarkFailed_whenFailedEventReceived() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+    job.markRunning();
+
+    String errorMessage = "Invalid image file";
+    JobEvent jobEvent = new JobEvent(jobId, JobStatus.FAILED, errorMessage);
+
+    // Act
+    jobService.applyEvent(jobEvent);
+
+    // Assert
+    assertEquals(JobStatus.FAILED, job.getJobStatus());
+    assertEquals(errorMessage, job.getErrorMessage());
+    assertNotNull(job.getFinishedAt());
+    assertNull(job.getOutputKey());
+
+    verify(repository).findById(jobId);
+  }
+
+  @Test
+  void applyEvent_shouldIgnoreEvent_whenJobNotFound() {
+    // Arrange
+    when(repository.findById(jobId)).thenReturn(Optional.empty());
+
+    JobEvent jobEvent = new JobEvent(jobId, JobStatus.RUNNING, null);
+
+    // Act & Assert
+    assertDoesNotThrow(() -> jobService.applyEvent(jobEvent));
+
+    verify(repository).findById(jobId);
+    verify(repository, never()).save(any(ConversionJob.class));
+  }
+
+  @Test
+  void applyEvent_shouldIgnoreEvent_whenTransitionIsIllegal() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+    job.markRunning();
+
+    String outputKey = "jobs/" + jobId + "/output.pdf";
+    job.markDone(outputKey);
+
+    var startedAt = job.getStartedAt();
+    var finishedAt = job.getFinishedAt();
+
+    JobEvent jobEvent = new JobEvent(jobId, JobStatus.RUNNING, null);
+
+    // Act & Assert
+    assertDoesNotThrow(() -> jobService.applyEvent(jobEvent));
+
+    assertEquals(JobStatus.DONE, job.getJobStatus());
+    assertEquals(outputKey, job.getOutputKey());
+    assertEquals(startedAt, job.getStartedAt());
+    assertEquals(finishedAt, job.getFinishedAt());
+    assertNull(job.getErrorMessage());
+
+    verify(repository).findById(jobId);
+  }
+
+  @Test
+  void applyEvent_shouldIgnoreEvent_whenStatusIsUnexpected() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+
+    JobEvent jobEvent = new JobEvent(jobId, JobStatus.PENDING, null);
+
+    // Act & Assert
+    assertDoesNotThrow(() -> jobService.applyEvent(jobEvent));
+
+    assertEquals(JobStatus.QUEUED, job.getJobStatus());
+    assertNull(job.getStartedAt());
+    assertNull(job.getFinishedAt());
+    assertNull(job.getOutputKey());
+    assertNull(job.getErrorMessage());
+
+    verify(repository).findById(jobId);
   }
 }
