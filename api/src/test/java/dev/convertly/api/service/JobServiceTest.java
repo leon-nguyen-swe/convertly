@@ -14,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import dev.convertly.api.broadcast.JobEventBroadcaster;
 import dev.convertly.api.entity.ConversionJob;
 import dev.convertly.api.exception.FileNotUploadedException;
 import dev.convertly.api.exception.FileTooLargeException;
@@ -43,10 +44,9 @@ class JobServiceTest {
   private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
 
   @Mock private ConversionJobRepository repository;
-
   @Mock private StorageService storageService;
-
   @Mock private RabbitTemplate rabbitTemplate;
+  @Mock private JobEventBroadcaster broadcaster;
 
   @InjectMocks private JobService jobService;
 
