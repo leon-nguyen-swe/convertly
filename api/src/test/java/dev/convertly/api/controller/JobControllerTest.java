@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.convertly.api.broadcast.JobEventBroadcaster;
 import dev.convertly.api.dto.request.CreateJobRequest;
 import dev.convertly.api.dto.response.CreateJobResponse;
 import dev.convertly.api.dto.response.JobResponse;
@@ -34,6 +35,7 @@ class JobControllerTest {
 
   @Autowired private MockMvc mockMvc;
 
+  @MockitoBean private JobEventBroadcaster broadcaster;
   @MockitoBean private JobService jobService;
 
   @Test

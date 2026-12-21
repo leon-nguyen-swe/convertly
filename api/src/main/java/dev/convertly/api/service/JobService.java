@@ -1,5 +1,6 @@
 package dev.convertly.api.service;
 
+import dev.convertly.api.broadcast.JobEventBroadcaster;
 import dev.convertly.api.dto.request.CreateJobRequest;
 import dev.convertly.api.dto.response.CreateJobResponse;
 import dev.convertly.api.dto.response.JobResponse;
@@ -20,6 +21,8 @@ import org.springframework.amqp.AmqpException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class JobService {
@@ -28,15 +31,18 @@ public class JobService {
   private final ConversionJobRepository repository;
   private final StorageService storageService;
   private final RabbitTemplate rabbitTemplate;
+  private final JobEventBroadcaster broadcaster;
   private static final long MAX_FILE_SIZE = 10 * 1024 * 1024;
 
   public JobService(
       ConversionJobRepository conversionJobRepository,
       StorageService storageService,
-      RabbitTemplate rabbitTemplate) {
+      RabbitTemplate rabbitTemplate,
+      JobEventBroadcaster broadcaster) {
     this.repository = conversionJobRepository;
     this.storageService = storageService;
     this.rabbitTemplate = rabbitTemplate;
+    this.broadcaster = broadcaster;
   }
 
   @Transactional
@@ -111,8 +117,10 @@ public class JobService {
         case RUNNING -> job.markRunning();
         case DONE -> job.markDone(outputKey(job));
         case FAILED -> job.markFailed(jobEvent.errorMessage());
-        default ->
-            log.warn("Unexpected event status {} for job {}", jobEvent.status(), jobEvent.jobId());
+        default -> {
+          log.warn("Unexpected event status {} for job {}", jobEvent.status(), jobEvent.jobId());
+          return;
+        }
       }
     } catch (IllegalStateException e) {
       log.warn(
@@ -121,7 +129,16 @@ public class JobService {
           job.getJobStatus(),
           jobEvent.status(),
           e.getMessage());
+      return;
     }
+    JobResponse response = JobResponse.from(job);
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            broadcaster.publish(response);
+          }
+        });
   }
 
   private String outputKey(ConversionJob job) {

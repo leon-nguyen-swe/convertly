@@ -24,6 +24,10 @@ spring:
     username: ${RABBITMQ_DEFAULT_USER:rabbitmq-default-user}
     password: ${RABBITMQ_DEFAULT_PASS:rabbitmq-default-pass}
 
+  threads:
+    virtual:
+      enabled: true
+
 convertly:
   storage:
     endpoint: ${STORAGE_ENDPOINT:http://localhost:9000}
