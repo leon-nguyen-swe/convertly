@@ -122,14 +122,6 @@ public class JobService {
           return;
         }
       }
-      JobResponse response = JobResponse.from(job);
-      TransactionSynchronizationManager.registerSynchronization(
-          new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-              broadcaster.publish(response);
-            }
-          });
     } catch (IllegalStateException e) {
       log.warn(
           "Ignoring invalid transition for job {} from {} to {}: {}",
@@ -137,7 +129,16 @@ public class JobService {
           job.getJobStatus(),
           jobEvent.status(),
           e.getMessage());
+      return;
     }
+    JobResponse response = JobResponse.from(job);
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            broadcaster.publish(response);
+          }
+        });
   }
 
   private String outputKey(ConversionJob job) {

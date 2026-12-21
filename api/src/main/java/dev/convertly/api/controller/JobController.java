@@ -53,9 +53,9 @@ public class JobController {
 
   @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter getEvents(@PathVariable UUID id) {
-    JobResponse job = jobService.get(id);
+    jobService.get(id);
     SseEmitter emitter = broadcaster.subscribe(id);
-    broadcaster.send(emitter, job);
+    broadcaster.send(emitter, jobService.get(id));
     return emitter;
   }
 }
