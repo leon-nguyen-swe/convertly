@@ -146,7 +146,7 @@ public class JobService {
   public String downloadUrl(UUID id) {
     ConversionJob job = repository.findById(id).orElseThrow(() -> new JobNotFoundException(id));
     if (job.getJobStatus() != JobStatus.DONE) {
-      throw new IllegalStateException("Job status must be DONE");
+      throw new IllegalStateException("Job is not done yet: " + job.getJobStatus());
     }
     return storageService.presignDownload(job.getOutputKey());
   }
