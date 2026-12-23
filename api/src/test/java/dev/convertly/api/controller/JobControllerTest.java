@@ -188,4 +188,66 @@ class JobControllerTest {
         .andExpect(jsonPath("$.status").value(409))
         .andExpect(jsonPath("$.detail").value("Cannot mark RUNNING from DONE"));
   }
+
+  @Test
+  void download_shouldReturn200_whenJobIsDone() throws Exception {
+    // Arrange
+    UUID jobId = UUID.randomUUID();
+    String downloadUrl = "http://localhost:9000/convertly/jobs/" + jobId + "/output.pdf";
+
+    when(jobService.downloadUrl(jobId)).thenReturn(downloadUrl);
+
+    // Act & Assert
+    mockMvc
+        .perform(get(API_URL + "/{id}/download", jobId))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.url").value(downloadUrl));
+
+    verify(jobService).downloadUrl(jobId);
+    verifyNoMoreInteractions(jobService);
+  }
+
+  @Test
+  void download_shouldReturn409ProblemDetail_whenJobIsNotDone() throws Exception {
+    // Arrange
+    UUID jobId = UUID.randomUUID();
+    String errorMessage = "Job is not done";
+
+    when(jobService.downloadUrl(jobId)).thenThrow(new IllegalStateException(errorMessage));
+
+    // Act & Assert
+    mockMvc
+        .perform(get(API_URL + "/{id}/download", jobId))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.title").value("Conflict"))
+        .andExpect(jsonPath("$.status").value(409))
+        .andExpect(jsonPath("$.detail").value(errorMessage))
+        .andExpect(jsonPath("$.instance").value(API_URL + "/" + jobId + "/download"));
+
+    verify(jobService).downloadUrl(jobId);
+    verifyNoMoreInteractions(jobService);
+  }
+
+  @Test
+  void download_shouldReturn404ProblemDetail_whenJobDoesNotExist() throws Exception {
+    // Arrange
+    UUID jobId = UUID.randomUUID();
+
+    when(jobService.downloadUrl(jobId)).thenThrow(new JobNotFoundException(jobId));
+
+    // Act & Assert
+    mockMvc
+        .perform(get(API_URL + "/{id}/download", jobId))
+        .andExpect(status().isNotFound())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.title").value("Not Found"))
+        .andExpect(jsonPath("$.status").value(404))
+        .andExpect(jsonPath("$.detail").value("Conversion job not found: " + jobId))
+        .andExpect(jsonPath("$.instance").value(API_URL + "/" + jobId + "/download"));
+
+    verify(jobService).downloadUrl(jobId);
+    verifyNoMoreInteractions(jobService);
+  }
 }

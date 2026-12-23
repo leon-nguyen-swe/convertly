@@ -11,6 +11,7 @@ import dev.convertly.api.exception.JobNotFoundException;
 import dev.convertly.api.repository.ConversionJobRepository;
 import dev.convertly.common.ConversionMessage;
 import dev.convertly.common.JobEvent;
+import dev.convertly.common.JobStatus;
 import dev.convertly.common.Queues;
 import java.util.Locale;
 import java.util.Optional;
@@ -139,6 +140,15 @@ public class JobService {
             broadcaster.publish(response);
           }
         });
+  }
+
+  @Transactional(readOnly = true)
+  public String downloadUrl(UUID id) {
+    ConversionJob job = repository.findById(id).orElseThrow(() -> new JobNotFoundException(id));
+    if (job.getJobStatus() != JobStatus.DONE) {
+      throw new IllegalStateException("Job is not done yet: " + job.getJobStatus());
+    }
+    return storageService.presignDownload(job.getOutputKey());
   }
 
   private String outputKey(ConversionJob job) {
