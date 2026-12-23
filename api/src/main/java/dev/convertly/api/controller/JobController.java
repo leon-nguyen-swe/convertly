@@ -3,6 +3,7 @@ package dev.convertly.api.controller;
 import dev.convertly.api.broadcast.JobEventBroadcaster;
 import dev.convertly.api.dto.request.CreateJobRequest;
 import dev.convertly.api.dto.response.CreateJobResponse;
+import dev.convertly.api.dto.response.DownloadResponse;
 import dev.convertly.api.dto.response.JobResponse;
 import dev.convertly.api.service.JobService;
 import jakarta.validation.Valid;
@@ -57,5 +58,10 @@ public class JobController {
     SseEmitter emitter = broadcaster.subscribe(id);
     broadcaster.send(emitter, jobService.get(id));
     return emitter;
+  }
+
+  @GetMapping("/{id}/download")
+  public DownloadResponse downloadJob(@PathVariable UUID id) {
+    return new DownloadResponse(jobService.downloadUrl(id));
   }
 }
