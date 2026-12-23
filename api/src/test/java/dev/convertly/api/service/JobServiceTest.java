@@ -12,12 +12,14 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import dev.convertly.api.broadcast.JobEventBroadcaster;
 import dev.convertly.api.entity.ConversionJob;
 import dev.convertly.api.exception.FileNotUploadedException;
 import dev.convertly.api.exception.FileTooLargeException;
+import dev.convertly.api.exception.JobNotFoundException;
 import dev.convertly.api.repository.ConversionJobRepository;
 import dev.convertly.common.ConversionMessage;
 import dev.convertly.common.Format;
@@ -280,5 +282,55 @@ class JobServiceTest {
     assertNull(job.getErrorMessage());
 
     verify(repository).findById(jobId);
+  }
+
+  @Test
+  void downloadUrl_shouldReturnPresignedUrl_whenJobIsDone() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+    job.markRunning();
+
+    String outputKey = "jobs/" + jobId + "/output.pdf";
+    job.markDone(outputKey);
+
+    String expectedUrl = "http://localhost:9000/convertly/" + outputKey;
+
+    when(storageService.presignDownload(outputKey)).thenReturn(expectedUrl);
+
+    // Act
+    String actualUrl = jobService.downloadUrl(jobId);
+
+    // Assert
+    assertEquals(expectedUrl, actualUrl);
+
+    verify(repository).findById(jobId);
+    verify(storageService).presignDownload(outputKey);
+  }
+
+  @Test
+  void downloadUrl_shouldThrowIllegalStateException_whenJobIsNotDone() {
+    // Arrange
+    job.markUploaded();
+    job.markQueued();
+    job.markRunning();
+
+    // Act & Assert
+    assertThrows(IllegalStateException.class, () -> jobService.downloadUrl(jobId));
+
+    verify(repository).findById(jobId);
+    verifyNoInteractions(storageService);
+  }
+
+  @Test
+  void downloadUrl_shouldThrowJobNotFoundException_whenJobDoesNotExist() {
+    // Arrange
+    when(repository.findById(jobId)).thenReturn(Optional.empty());
+
+    // Act & Assert
+    assertThrows(JobNotFoundException.class, () -> jobService.downloadUrl(jobId));
+
+    verify(repository).findById(jobId);
+    verifyNoInteractions(storageService);
   }
 }
